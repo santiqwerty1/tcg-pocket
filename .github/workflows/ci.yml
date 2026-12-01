@@ -88,7 +88,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.9.1
           # D-023: a folder of the job (two runners on the PC shared ~/setup-pnpm: EBUSY).
@@ -159,7 +159,7 @@ jobs:
       SESSION_SECRET: ci-session-secret-ci-session-secret-0123456789
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.9.1
           # D-023: a folder of the job (two runners on the PC shared ~/setup-pnpm: EBUSY).
@@ -185,7 +185,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.9.1
           # D-023: a folder of the job (two runners on the PC shared ~/setup-pnpm: EBUSY).
@@ -255,7 +255,7 @@ jobs:
           name: engine-cli-windows
           path: engine-dist/engine-cli.exe
           retention-days: 30
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.9.1
           # D-023: a folder of the job (two runners on the PC shared ~/setup-pnpm: EBUSY).
@@ -349,7 +349,7 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER_WINDOWS || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12.9.1
           # D-023: a folder of the job (two runners on the PC shared ~/setup-pnpm: EBUSY).
