@@ -33,6 +33,19 @@ const status = {
   error: null,
   previewId: null,
 }
+/** No ptcgpocket.gg link: the collection comes from the tracker. */
+const noLink = {
+  configured: false,
+  link: null,
+  unreadable: false,
+  enabled: false,
+  lastAppliedAt: null,
+  lastCheckedAt: null,
+  lastAttemptAt: null,
+  result: null,
+  error: null,
+  previewId: null,
+}
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -47,6 +60,7 @@ describe('tracker sync screen', () => {
   it('opens the stored diff from Collection and applies that id through the tracker endpoint', async () => {
     const { calls } = fakeApi({
       'GET /api/collection/summary': { ...summary, lastImportAt: new Date().toISOString() },
+      'GET /api/collection/dotgg/status': noLink,
       'POST /api/collection/tracker-sync/preview': preview,
       [`GET /api/collection/imports/${preview.id}`]: preview,
       'POST /api/collection/tracker-sync/apply': { applied: true, summary: preview.summary },
@@ -119,6 +133,7 @@ describe('«Sincronizar», in the fixed row', () => {
   it('asks for the preview only when tapped, once while it is on its way, saying so, and then opens it', async () => {
     const { calls, fetchMock } = fakeApi({
       'GET /api/collection/summary': { ...summary, lastImportAt: new Date().toISOString() },
+      'GET /api/collection/dotgg/status': noLink,
       'POST /api/collection/tracker-sync/preview': preview,
       [`GET /api/collection/imports/${preview.id}`]: preview,
     })
@@ -166,6 +181,7 @@ describe('«Sincronizar», in the fixed row', () => {
   it('an error is a toast with what the API says, and the button can be tapped again', async () => {
     const { calls } = fakeApi({
       'GET /api/collection/summary': summary,
+      'GET /api/collection/dotgg/status': noLink,
       'POST /api/collection/tracker-sync/preview': () =>
         new Response(JSON.stringify({ error: { code: 'tracker_down', message: 'El tracker no responde' } }), {
           status: 502,

@@ -55,11 +55,40 @@ export type RowActionSpec = RowActionBase &
       }
   )
 
-/** The action of the row on the path at hand: its spec and the parameters its pattern took from the path. */
-export interface FrameAction {
+/**
+ * The place of an action that a later phase brings, kept beside the views until then: the room of its «+» (48 × 48)
+ * and nothing in it, so the views of a tab are as wide on this view as on the one that already has its action, and do
+ * not move under the finger between them. It is the frame's: nothing a page declares reaches it.
+ */
+export interface ReservedActionSpec {
+  kind: 'reserved'
+  /** The action the place is kept for («Nueva prueba»): written for whoever reads the table, never shown nor said. */
+  keepsFor: string
+}
+
+/** A row of `ROW_ACTIONS`: the pattern, what its parameters have to look like, and the action or the kept place. */
+export interface RowActionEntry {
+  pattern: string
+  where?: Readonly<Record<string, RegExp>>
+  spec: RowActionSpec | ReservedActionSpec
+}
+
+/** The action of the row on the path at hand: its spec, the pattern that found it and the parameters it took. */
+export interface FrameDrawnAction {
+  kind: 'action'
+  pattern: string
   spec: RowActionSpec
   params: RouteParams
 }
+
+/** The place kept on the path at hand for an action of a later phase (`ReservedActionSpec`). */
+export interface FrameReservedAction {
+  kind: 'reserved'
+  pattern: string
+  keepsFor: string
+}
+
+export type FrameAction = FrameDrawnAction | FrameReservedAction
 
 export interface FrameTab {
   key: TabKey
@@ -133,15 +162,28 @@ export const TABS: readonly FrameTab[] = [
 ]
 
 /**
- * The action of the fixed row, by route pattern (as `routes.tsx` writes them, with a leading «/»). `where` says what a
- * parameter has to look like: `/mazos/:deckId` is a deck only with digits, so the screens next to it (`/mazos/nuevo`,
- * `/mazos/importar`, `/mazos/hoy`, `/mazos/despues`) are not taken for one. The first pattern that matches wins.
+ * «Sincronizar», on both views of Cartas: the same button, so the views keep their place between them. The page gives
+ * it its handler and says with what it syncs (`useCollectionSync`).
  */
-export const ROW_ACTIONS: readonly {
-  pattern: string
-  where?: Readonly<Record<string, RegExp>>
-  spec: RowActionSpec
-}[] = [
+const SYNC: RowActionSpec = {
+  label: 'Sincronizar',
+  ariaLabel: 'Sincronizar la colección',
+  icon: RefreshCwIcon,
+  display: 'text',
+  kind: 'button',
+  pendingLabel: 'Sincronizando…',
+}
+
+/** The «+» of Pruebas, «Nueva prueba», comes with phase 1b: until then its place is kept on the views without one. */
+const NEW_TEST: ReservedActionSpec = { kind: 'reserved', keepsFor: 'Nueva prueba' }
+
+/**
+ * The action of the fixed row, by route pattern (as `routes.tsx` writes them, with a leading «/»), or the place kept for
+ * one. `where` says what a parameter has to look like: `/mazos/:deckId` is a deck only with digits, so the screens next
+ * to it (`/mazos/nuevo`, `/mazos/importar`, `/mazos/hoy`, `/mazos/despues`) are not taken for one. The first pattern
+ * that matches wins. Every view of a tab gives the action the same room (`frame.test.ts`).
+ */
+export const ROW_ACTIONS: readonly RowActionEntry[] = [
   { pattern: '/mazos', spec: { label: 'Nuevo mazo', icon: PlusIcon, kind: 'link', to: () => '/mazos/nuevo' } },
   {
     pattern: '/mazos/:deckId',
@@ -155,22 +197,14 @@ export const ROW_ACTIONS: readonly {
       to: ({ deckId = '' }) => `/partidas?mazo=${encodeURIComponent(deckId)}`,
     },
   },
-  {
-    pattern: '/coleccion',
-    // The page gives it its handler and says with what it syncs (`CollectionPage`).
-    spec: {
-      label: 'Sincronizar',
-      ariaLabel: 'Sincronizar la colección',
-      icon: RefreshCwIcon,
-      display: 'text',
-      kind: 'button',
-      pendingLabel: 'Sincronizando…',
-    },
-  },
+  { pattern: '/sobres', spec: SYNC },
+  { pattern: '/coleccion', spec: SYNC },
+  { pattern: '/laboratorio', spec: NEW_TEST },
   {
     pattern: '/simulacion',
     spec: { label: 'Nueva simulación', icon: PlusIcon, kind: 'link', to: () => '/simulacion/nueva' },
   },
+  { pattern: '/jugar', spec: NEW_TEST },
 ]
 
 /**
@@ -240,12 +274,14 @@ export function matchPattern(pattern: string, path: string): Record<string, stri
   return params
 }
 
-/** The action of the fixed row on a path, with the parameters of its pattern; null where the route has none. */
+/** The action of the fixed row on a path (or the place kept for one), with its pattern; null where the route has none. */
 function actionFor(pathname: string): FrameAction | null {
   for (const { pattern, where, spec } of ROW_ACTIONS) {
     const params = matchPattern(pattern, pathname)
     if (params && Object.entries(where ?? {}).every(([name, shape]) => shape.test(params[name] ?? ''))) {
-      return { spec, params }
+      return spec.kind === 'reserved'
+        ? { kind: 'reserved', pattern, keepsFor: spec.keepsFor }
+        : { kind: 'action', pattern, spec, params }
     }
   }
   return null
@@ -266,7 +302,10 @@ export interface Frame {
   /** The views of this screen, only when the path is exactly one of them. */
   views: readonly FrameView[] | null
   viewsLabel: string | null
-  /** The action of the fixed row, from the route alone: the page may still hide it (`usePageAction`). */
+  /**
+   * The action of the fixed row, from the route alone: the page may still hide it (`usePageAction`). Or the place kept
+   * for one, which only the frame decides on.
+   */
   action: FrameAction | null
   /** Whether the tab remembers this place. */
   remember: boolean

@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach } from 'vitest'
 
 // Fase 41: screens opened through the router load their chunk first (lazy routes); on a busy machine that takes more
@@ -10,6 +11,9 @@ configure({ asyncUtilTimeout: process.env.CI ? 15_000 : 5_000 })
 
 afterEach(() => {
   cleanup()
+  // sonner keeps its toasts in one store for the whole file and replays the ones still active to the next Toaster
+  // that mounts: without this, a test would find the toast an earlier test raised.
+  toast.dismiss()
   // Fase 28 keeps the match suggestions and the matches not sent yet in localStorage: each test starts clean.
   if (typeof localStorage !== 'undefined') localStorage.clear()
 })

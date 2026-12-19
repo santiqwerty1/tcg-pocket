@@ -153,6 +153,7 @@ function RowDrawing({ views, chosen, children }: { views?: readonly string[]; ch
             <span
               key={view}
               data-drawing="view"
+              data-label={view}
               className={cn(VIEW_TAB, VIEW_TAB_IN_ROW, view === chosen && VIEW_CHOSEN_IN_ROW)}
             >
               {view}

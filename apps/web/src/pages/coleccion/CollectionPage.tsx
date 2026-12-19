@@ -8,13 +8,10 @@ import {
   UploadIcon,
 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { errorMessage } from '@/api/client'
 import { exportCollectionCsv, useCollectionSummary } from '@/api/collection'
-import { useDotggPreview, useDotggStatus } from '@/api/dotgg'
-import { useTrackerPreview } from '@/api/trackerSync'
-import { usePageAction } from '@/app/pageAction'
 import { ErrorState } from '@/components/ListState'
 import { Stat } from '@/components/Stat'
 import { Badge } from '@/components/ui/badge'
@@ -26,35 +23,15 @@ import { formatDate, formatNumber } from '@/lib/format'
 import { ByEditionTab } from './ByEditionTab'
 import { ByGroupTab } from './ByGroupTab'
 import { PackLuckSection } from './PackLuckSection'
+import { useCollectionSync } from './useCollectionSync'
 
 type View = 'carta' | 'edicion'
 const SUMMARY_SKELETONS = ['copies', 'units', 'one', 'two', 'missing', 'last']
 
 export function CollectionPage() {
-  const tracker = useTrackerPreview()
-  const game = useDotggPreview()
   // T-020: with the ptcgpocket.gg link the collection comes from the game; the tracker is only compared. A stored link
-  // that cannot be opened still counts (the tracker stays paused): syncing says why.
-  const dotgg = useDotggStatus().data
-  const unreadable = dotgg?.unreadable === true
-  const fromGame = dotgg?.configured === true || unreadable
-  const navigate = useNavigate()
-  async function sync() {
-    try {
-      const preview = await (fromGame ? game : tracker).mutateAsync()
-      navigate(`/coleccion/importar/${preview.id}`)
-    } catch (error) {
-      toast.error(errorMessage(error))
-    }
-  }
-  const syncing = tracker.isPending || game.isPending
-  // «Sincronizar» is the fixed row's (`frame.ts`): the same preview as always, only when tapped, and then its page.
-  usePageAction({
-    onSelect: sync,
-    pending: syncing,
-    ariaLabel: fromGame ? 'Sincronizar la colección con el juego' : 'Sincronizar la colección con el tracker',
-    pendingLabel: fromGame ? 'Consultando ptcgpocket.gg…' : 'Consultando el tracker…',
-  })
+  // that cannot be opened still counts (the tracker stays paused): syncing says why. «Sincronizar» is the fixed row's.
+  const { fromGame, unreadable } = useCollectionSync()
   const [params, setParams] = useSearchParams()
   const view: View = params.get('vista') === 'edicion' ? 'edicion' : 'carta'
   const summary = useCollectionSummary()

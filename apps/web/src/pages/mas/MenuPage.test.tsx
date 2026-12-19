@@ -351,10 +351,15 @@ describe('Menú → Aspecto', () => {
       ),
     ).toBeInTheDocument()
 
-    // On a screen with views they are now in the header.
+    // On a screen with views they are now in the header, and the row is left to the action, if the screen has one.
     await act(() => router.navigate('/sobres'))
     const views = await screen.findByRole('tablist', { name: 'Vistas de Cartas' })
     expect(screen.getByRole('banner')).toContainElement(views)
+    const row = document.querySelector('[data-slot="fixed-row"]') as HTMLElement
+    expect(within(row).queryByRole('tablist')).toBeNull()
+    expect(within(row).getByRole('button', { name: /^Sincronizar la colección/ })).toHaveTextContent(/^Sincronizar$/)
+    await act(() => router.navigate('/torneos'))
+    expect(screen.getByRole('banner')).toContainElement(await screen.findByRole('tablist', { name: 'Vistas de Meta' }))
     expect(document.querySelector('[data-slot="fixed-row"]')).toBeNull()
 
     await act(() => router.navigate('/mas'))

@@ -20,9 +20,14 @@ export const ROW_VIEWS = 'grid min-w-0 flex-1 auto-cols-[minmax(min-content,1fr)
 /**
  * A view, wherever it goes. The display face is written here and not left to the stylesheet's `[role="tab"]`: a
  * drawing of the row in the gallery has no tabs, and has to be as wide as the row it shows.
+ *
+ * Its label keeps the room of its bold self, chosen or not: where the views are as wide as their labels (a row of
+ * 320 px) a view would otherwise grow when chosen and move the others. The bold copy is an `::after` of no height,
+ * invisible and with an empty alternative text, so it is neither read nor part of the text; it takes the label from
+ * `data-label`, which every view writes.
  */
 export const VIEW_TAB =
-  'flex items-center justify-center px-[4px] font-heading text-[15px] leading-none font-semibold tracking-[0.01em] text-foreground-2 transition-colors duration-(--dur-2) select-none focus-visible:outline-2 focus-visible:outline-offset-2'
+  'flex flex-col items-center justify-center px-[4px] font-heading text-[15px] leading-none font-semibold tracking-[0.01em] text-foreground-2 transition-colors duration-(--dur-2) select-none focus-visible:outline-2 focus-visible:outline-offset-2 after:invisible after:block after:h-0 after:overflow-hidden after:font-bold after:content-[attr(data-label)_/_""]'
 /** A view in the row, and the chosen one: a pill a little softer than the action, which stays the brightest thing. */
 export const VIEW_TAB_IN_ROW = 'h-[48px] min-w-[60px] rounded-[15px]'
 export const VIEW_CHOSEN_IN_ROW = 'bg-row-selected font-bold text-foreground shadow-[inset_0_0_0_1.5px_var(--input)]'
@@ -34,6 +39,9 @@ export const VIEW_CHOSEN_IN_ROW = 'bg-row-selected font-bold text-foreground sha
  */
 const ACTION =
   'flex h-[48px] min-w-[48px] items-center justify-center gap-[8px] rounded-[15px] bg-primary font-heading text-[17px] leading-none font-bold tracking-[0.01em] whitespace-nowrap text-primary-foreground transition-transform duration-(--dur-1) select-none focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[.97] forced-colors:border-2'
+
+/** The room of the icon alone beside the views, the «+»: 48 × 48, whatever the font. */
+const ICON_ROOM = 'h-[48px] w-[48px] flex-none'
 
 /** What a screen reader hears while an action works, when nobody said anything better. */
 export const PENDING = 'Un momento…'
@@ -87,7 +95,7 @@ export function RowAction(props: RowActionProps) {
     className: cn(
       ACTION,
       // Beside the views the action takes only what it needs: its icon alone, or its icon and its text.
-      alone ? 'w-[48px] flex-none' : layout === 'text' ? 'flex-none px-[16px]' : 'flex-1 px-[16px]',
+      alone ? ICON_ROOM : layout === 'text' ? 'flex-none px-[16px]' : 'flex-1 px-[16px]',
       // What takes no tap does not answer to one either.
       inert && 'cursor-default active:scale-100',
       idle && !pending && 'opacity-50',
@@ -132,4 +140,13 @@ export function RowAction(props: RowActionProps) {
       </span>
     </>
   )
+}
+
+/**
+ * The place kept beside the views for an action that a later phase brings («Nueva prueba»): the room of the «+» and
+ * nothing in it. No fill, no edge, no name, no focus and no tap: nothing to see, to hear or to touch, only the views kept
+ * where the other views of the tab have them.
+ */
+export function ReservedAction() {
+  return <span data-slot="row-action-reserved" aria-hidden="true" className={cn(ICON_ROOM, 'pointer-events-none')} />
 }

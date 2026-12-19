@@ -4,13 +4,13 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createMemoryRouter, type RouteObject, RouterProvider, useParams } from 'react-router'
+import { createMemoryRouter, MemoryRouter, type RouteObject, RouterProvider, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeLook } from '@/lib/look'
 import { fakeApi } from '@/test/fakeApi'
 import { AppShell } from './AppShell'
 import { Providers } from './Providers'
-import { type PageActionState, usePageAction, usePageActionHost } from './pageAction'
+import { PageActionScope, type PageActionState, usePageAction, usePageActionHost } from './pageAction'
 
 type Router = ReturnType<typeof createMemoryRouter>
 
@@ -82,6 +82,48 @@ function Part() {
   )
 }
 
+/** Two components of one screen that declare, each of which can be taken away on its own; the second mounts later. */
+function Two({ first, second }: { first: PageActionState; second: PageActionState }) {
+  const [shown, setShown] = useState({ first: true, second: true })
+  return (
+    <>
+      {shown.first ? <Declares state={first} text="La primera" /> : null}
+      {shown.second ? <Declares state={second} text="La segunda" /> : null}
+      <button type="button" onClick={() => setShown((now) => ({ ...now, first: false }))}>
+        Quitar la primera
+      </button>
+      <button type="button" onClick={() => setShown((now) => ({ ...now, second: false }))}>
+        Quitar la segunda
+      </button>
+    </>
+  )
+}
+
+/**
+ * The page and a part of it that declares over it once it is put there (as a sheet would). The page renders again with
+ * a new handler (and, with «Trabajar», a new pending state) without the part being touched.
+ */
+function PageAndPart({ seen }: { seen: (who: string) => void }) {
+  const [count, setCount] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [part, setPart] = useState(false)
+  usePageAction({ onSelect: () => seen(`página ${count}`), pending: busy, pendingLabel: 'La página trabaja' })
+  return (
+    <>
+      <button type="button" onClick={() => setCount((value) => value + 1)}>
+        Sumar
+      </button>
+      <button type="button" onClick={() => setBusy(true)}>
+        Trabajar
+      </button>
+      <button type="button" onClick={() => setPart(!part)}>
+        {part ? 'Quitar la parte' : 'Poner la parte'}
+      </button>
+      {part ? <Declares state={{ label: 'De la parte', onSelect: () => seen('parte') }} text="La parte" /> : null}
+    </>
+  )
+}
+
 /** The host as the shell holds it, at a path the test moves. */
 function Host({ path, expose }: { path: string; expose: (host: ReturnType<typeof usePageActionHost>) => void }) {
   const host = usePageActionHost(path)
@@ -144,6 +186,27 @@ describe('what a page declares of the action of its route', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sincronizar la colección' }))
     expect(seen).toHaveBeenLastCalledWith(2)
     expect(seen).toHaveBeenCalledTimes(2)
+  })
+
+  it('a page that renders again with a new handler does not declare again', () => {
+    // In the row nothing would show it (a declaration that tells more of itself keeps its place), but each declaration
+    // is an update of the shell: one per render of the page would draw the whole frame again every time.
+    const declare = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/coleccion']}>
+        <PageActionScope declare={declare}>
+          <Counting seen={() => {}} />
+        </PageActionScope>
+      </MemoryRouter>,
+    )
+    expect(declare).toHaveBeenCalledTimes(1)
+    expect(declare).toHaveBeenLastCalledWith(expect.any(String), {
+      path: '/coleccion',
+      state: expect.objectContaining({ onSelect: expect.any(Function) }),
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sumar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sumar' }))
+    expect(declare).toHaveBeenCalledTimes(1)
   })
 
   it('pending: busy, its spinner, what the page says spoken, and taps ignored', () => {
@@ -281,6 +344,100 @@ describe('what a page declares of the action of its route', () => {
     expect(screen.getByRole('main')).toHaveClass(WITH_ROW)
   })
 
+  it('two that declare on one screen: the most recent is shown, and when one leaves only its own goes (later first)', () => {
+    renderAt(
+      '/mazos/5',
+      shell([
+        {
+          path: 'mazos/:deckId',
+          element: <Two first={{ label: 'De la primera' }} second={{ label: 'De la segunda', disabled: true }} />,
+          handle: { title: 'Mazo', back: '/mazos' },
+        },
+      ]),
+    )
+    expect(action()).toHaveTextContent(/^De la segunda$/)
+    expect(action()).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar la segunda' }))
+    // The first is still mounted: its declaration is back, not the route's.
+    expect(screen.getByText('La primera')).toBeInTheDocument()
+    expect(action()).toHaveTextContent(/^De la primera$/)
+    expect(action()).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar la primera' }))
+    expect(action()).toHaveTextContent(/^Registrar partida$/)
+    expect(screen.getByRole('link', { name: 'Registrar partida con este mazo' })).toBe(action())
+  })
+
+  it('two that declare on one screen: the earlier one leaving first takes nothing of the later one’s', () => {
+    renderAt(
+      '/mazos/5',
+      shell([
+        {
+          path: 'mazos/:deckId',
+          element: <Two first={{ hidden: true }} second={{ label: 'De la segunda' }} />,
+          handle: { title: 'Mazo', back: '/mazos' },
+        },
+      ]),
+    )
+    expect(action()).toHaveTextContent(/^De la segunda$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar la primera' }))
+    expect(screen.queryByText('La primera')).toBeNull()
+    expect(action()).toHaveTextContent(/^De la segunda$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar la segunda' }))
+    expect(action()).toHaveTextContent(/^Registrar partida$/)
+    expect(screen.getByRole('main')).toHaveClass(WITH_ROW)
+  })
+
+  it('an earlier one that renders again, with a new handler or a new state, does not take the place of a later one', () => {
+    const seen = vi.fn()
+    renderAt(
+      '/coleccion',
+      shell([{ path: 'coleccion', element: <PageAndPart seen={seen} />, handle: { title: 'Colección' } }]),
+    )
+    const shownLabel = () => screen.getByRole('button', { name: /^(De la parte|Sincronizar la colección)$/ })
+    expect(shownLabel()).toHaveTextContent(/^Sincronizar$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Poner la parte' }))
+    expect(shownLabel()).toHaveTextContent(/^De la parte$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Sumar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sumar' }))
+    // The page rendered twice with a new handler: the part's is still the one shown, and the one a tap calls.
+    expect(shownLabel()).toHaveTextContent(/^De la parte$/)
+    fireEvent.click(shownLabel())
+    expect(seen).toHaveBeenLastCalledWith('parte')
+    // More of the page's own declaration (it works now) keeps its place under the part's.
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajar' }))
+    expect(shownLabel()).not.toHaveAttribute('aria-busy')
+    expect(row()?.querySelector('[role="status"]')).toHaveTextContent('')
+    // Without the part, the page's is shown, as it is now: working, with its newest handler behind.
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar la parte' }))
+    expect(shownLabel()).toHaveTextContent(/^Sincronizar$/)
+    expect(shownLabel()).toHaveAttribute('aria-busy', 'true')
+    expect(row()?.querySelector('[role="status"]')).toHaveTextContent('La página trabaja')
+    expect(seen).toHaveBeenCalledTimes(1)
+  })
+
+  it('a place kept for an action is the frame’s: a page that declares, `hidden` included, does not reach it', async () => {
+    const router = renderAt(
+      '/laboratorio',
+      shell([
+        { path: 'laboratorio', element: <Declares state={{ hidden: true }} />, handle: { title: 'Laboratorio' } },
+        {
+          path: 'jugar',
+          element: <Declares state={{ label: 'Algo', onSelect: () => {}, pending: true }} />,
+          handle: { title: 'Jugar contra un bot' },
+        },
+      ]),
+    )
+    for (const path of ['/laboratorio', '/jugar']) {
+      if (path !== '/laboratorio') await go(router, path)
+      expect(screen.getByText('La página')).toBeInTheDocument()
+      expect(row()?.querySelector('[data-slot="row-action-reserved"]'), path).not.toBeNull()
+      expect(action(), path).toBeNull()
+      expect(screen.queryByText('Algo')).toBeNull()
+      expect(row()?.querySelector('[role="status"]'), path).toBeNull()
+      expect(screen.getByRole('main')).toHaveClass(WITH_ROW)
+    }
+  })
+
   it('a page on a route without an action declares in vain: nothing is drawn', () => {
     renderAt(
       '/partidas',
@@ -392,5 +549,34 @@ describe('the shell’s side', () => {
     expect(said()).toHaveTextContent('De la otra')
     act(() => host?.declare('otra', null))
     expect(said()).toHaveTextContent('nada')
+    // Each one holds its own: the most recent declaration made at the path is shown, the other is back when it leaves.
+    act(() => host?.declare('una', { path: '/a', state: { label: 'De la una' } }))
+    act(() => host?.declare('otra', { path: '/a', state: { label: 'De la otra' } }))
+    expect(said()).toHaveTextContent('De la otra')
+    // More of the same declaration keeps its place; a declaration at another path is not counted at this one.
+    act(() => host?.declare('una', { path: '/a', state: { label: 'De la una, ahora' } }))
+    act(() => host?.declare('tercera', { path: '/b', state: { label: 'De la tercera' } }))
+    expect(said()).toHaveTextContent('De la otra')
+    act(() => host?.declare('otra', null))
+    expect(said()).toHaveTextContent('De la una, ahora')
+    // One that moves to this path made the most recent declaration here.
+    act(() => host?.declare('tercera', { path: '/a', state: { label: 'De la tercera, acá' } }))
+    expect(said()).toHaveTextContent('De la tercera, acá')
+    act(() => host?.declare('tercera', null))
+    expect(said()).toHaveTextContent('De la una, ahora')
+    // One that declared elsewhere before another declared here, and then comes here, made the most recent declaration
+    // here: its place elsewhere does not follow it.
+    act(() => host?.declare('cuarta', { path: '/c', state: { label: 'De la cuarta' } }))
+    act(() => host?.declare('quinta', { path: '/a', state: { label: 'De la quinta' } }))
+    expect(said()).toHaveTextContent('De la quinta')
+    act(() => host?.declare('cuarta', { path: '/a', state: { label: 'De la cuarta, acá' } }))
+    expect(said()).toHaveTextContent('De la cuarta, acá')
+    act(() => host?.declare('cuarta', null))
+    expect(said()).toHaveTextContent('De la quinta')
+    act(() => host?.declare('quinta', null))
+    expect(said()).toHaveTextContent('De la una, ahora')
+    // Taking away what was never declared changes nothing.
+    act(() => host?.declare('ninguna', null))
+    expect(said()).toHaveTextContent('De la una, ahora')
   })
 })

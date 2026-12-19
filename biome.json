@@ -54,7 +54,7 @@
   },
   "overrides": [
     {
-      "includes": ["**", "!apps/web/e2e/**"],
+      "includes": ["**", "!**/e2e/**"],
       "linter": {
         "rules": {
           "correctness": {

@@ -556,6 +556,15 @@ describe('SourceBlock', () => {
       expect(bots).toContainElement(screen.getByRole('img', { name: 'Bots' }))
     })
 
+    it.each(['botín', 'Torneos del botín'])(
+      'beside «%s» the bots’ seal still says Bots: «bot» inside another word is not the word',
+      (name) => {
+        const block = root(<SourceBlock source="simulation" name={name} figure={null} />)
+        expect(block).toContainElement(screen.getByRole('img', { name: 'Bots' }))
+        expect(block.querySelector('[data-slot="source-seal"]')).not.toHaveAttribute('aria-hidden')
+      },
+    )
+
     it('the seal is 18 px, before the name, and a long name wraps beside it instead of being cut', () => {
       const block = root(
         <SourceBlock source="tournament" name="Torneo: su arquetipo contra el meta" figure={ARCHETYPE} size="lane" />,

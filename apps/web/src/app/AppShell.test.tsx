@@ -523,22 +523,59 @@ describe('the fixed row', () => {
     expect(row()).toBeNull()
   })
 
-  it('on /coleccion «Sincronizar» keeps its text beside the two views, a button', async () => {
-    renderAt('/coleccion?vista=edicion')
-    await screen.findByRole('navigation', { name: 'Secciones' })
-    const list = views('Vistas de Cartas')
-    const sync = within(row() as HTMLElement).getByRole('button', { name: /^Sincronizar la colección con el/ })
-    expect(sync).toHaveTextContent(/^Sincronizar$/)
-    expect(list.compareDocumentPosition(sync)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(within(list).getAllByRole('tab')).toHaveLength(2)
-  })
+  it.each(['/coleccion?vista=edicion', '/sobres'])(
+    'on %s «Sincronizar» keeps its text beside the two views, a button',
+    async (path) => {
+      renderAt(path)
+      await screen.findByRole('navigation', { name: 'Secciones' })
+      const list = views('Vistas de Cartas')
+      // The API is not there: the status of ptcgpocket.gg cannot be read, so the name does not say with what.
+      const sync = within(row() as HTMLElement).getByRole('button', { name: 'Sincronizar la colección' })
+      expect(sync).toHaveTextContent(/^Sincronizar$/)
+      expect(list.compareDocumentPosition(sync)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(within(list).getAllByRole('tab')).toHaveLength(2)
+      expect(document.querySelector('[data-slot="row-action-reserved"]')).toBeNull()
+    },
+  )
 
-  it.each(['/mas', '/partidas', '/sobres', '/torneos', '/laboratorio', '/jugar', '/mazos/nuevo', '/mazos/hoy'])(
+  it.each(['/laboratorio', '/jugar'])(
+    'at %s the place of «Nueva prueba» is kept beside the three views, empty and silent',
+    async (path) => {
+      renderAt(path)
+      await screen.findByRole('navigation', { name: 'Secciones' })
+      const list = views('Vistas de Pruebas')
+      const kept = row()?.querySelector('[data-slot="row-action-reserved"]')
+      if (!kept) throw new Error(`no place kept at ${path}`)
+      expect(list.compareDocumentPosition(kept)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(kept).toHaveAttribute('aria-hidden', 'true')
+      expect(kept).not.toHaveAttribute('tabindex')
+      expect(kept).toBeEmptyDOMElement()
+      expect(document.querySelector('[data-slot="row-action"]')).toBeNull()
+      expect(within(row() as HTMLElement).queryByRole('button')).toBeNull()
+      expect(within(row() as HTMLElement).queryAllByRole('link')).toHaveLength(0)
+      expect(screen.queryByText('Nueva prueba')).toBeNull()
+      expect(screen.queryByLabelText('Nueva prueba')).toBeNull()
+      expect(screen.getByRole('main')).toHaveClass(
+        'pb-[calc(var(--bar-h)+var(--row-h)+54px+env(safe-area-inset-bottom))]',
+      )
+    },
+  )
+
+  it.each(['/mas', '/partidas', '/torneos', '/eventos', '/laboratorio', '/jugar', '/mazos/nuevo', '/mazos/hoy'])(
     'has no action at %s',
     async (path) => {
       renderAt(path)
       await screen.findByRole('navigation', { name: 'Secciones' })
       expect(document.querySelector('[data-slot="row-action"]')).toBeNull()
+    },
+  )
+
+  it.each(['/mas', '/partidas', '/sobres', '/coleccion', '/torneos', '/simulacion', '/mazos', '/mazos/1'])(
+    'keeps no place for an action at %s',
+    async (path) => {
+      renderAt(path)
+      await screen.findByRole('navigation', { name: 'Secciones' })
+      expect(document.querySelector('[data-slot="row-action-reserved"]')).toBeNull()
     },
   )
 
@@ -566,9 +603,10 @@ describe('the fixed row', () => {
   it('with the views «arriba» they are tabs inside the header, and the row is left to the action', async () => {
     const user = userEvent.setup()
     writeLook({ views: 'top' })
-    const router = renderAt('/sobres')
-    const list = views('Vistas de Cartas')
+    const router = renderAt('/torneos')
+    const list = await screen.findByRole('tablist', { name: 'Vistas de Meta' })
     expect(banner()).toContainElement(list)
+    // Meta has no action: nothing is left for the row.
     expect(row()).toBeNull()
     expect(screen.getAllByRole('tablist', { name: /^Vistas/ })).toHaveLength(1)
     expect(screen.getByRole('main')).toHaveClass('pb-[calc(var(--bar-h)+26px+env(safe-area-inset-bottom))]')
@@ -576,6 +614,22 @@ describe('the fixed row', () => {
     expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(list)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+    // A place kept for an action has nothing to keep room beside: no row for it, and the page ends above the bar.
+    for (const path of ['/laboratorio', '/jugar']) {
+      await go(router, path)
+      expect(banner()).toContainElement(views('Vistas de Pruebas'))
+      expect(row()).toBeNull()
+      expect(document.querySelector('[data-slot="row-action-reserved"]')).toBeNull()
+      expect(document.querySelector('[data-slot="bottom-zone"]')).not.toHaveAttribute('data-row')
+      expect(screen.getByRole('main')).toHaveClass('pb-[calc(var(--bar-h)+26px+env(safe-area-inset-bottom))]')
+    }
+    await go(router, '/sobres')
+    // «Sincronizar» alone in the row, with its text, under the views of the header.
+    expect(banner()).toContainElement(views('Vistas de Cartas'))
+    const sync = within(row() as HTMLElement).getByRole('button', { name: 'Sincronizar la colección' })
+    expect(sync).toHaveTextContent(/^Sincronizar$/)
+    expect(sync).toHaveAttribute('data-layout', 'full')
+    expect(within(row() as HTMLElement).queryByRole('tablist')).toBeNull()
 
     await user.click(view('Vistas de Cartas', 'Colección'))
     expect(where(router)).toBe('/coleccion')

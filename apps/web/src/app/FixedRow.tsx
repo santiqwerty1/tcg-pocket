@@ -6,9 +6,10 @@
 import { type KeyboardEvent, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { cn } from '@/lib/utils'
-import { type FrameAction, type FrameView, isPlainClick, normalizePath } from './frame'
+import { type FrameAction, type FrameDrawnAction, type FrameView, isPlainClick, normalizePath } from './frame'
 import type { PageActionState } from './pageAction'
 import {
+  ReservedAction,
   ROW_BOX,
   ROW_VIEWS,
   RowAction,
@@ -95,6 +96,7 @@ export function ViewTabs({
               links.current[at] = element
             }}
             role="tab"
+            data-label={view.label}
             id={`vista-${view.path.slice(1)}`}
             aria-selected={selected}
             aria-controls="principal"
@@ -128,7 +130,7 @@ export function ViewTabs({
  * the route keeps its text; alone in the row, its text.
  */
 export function rowActionProps(
-  action: FrameAction,
+  action: FrameDrawnAction,
   page: PageActionState | null,
   besideViews: boolean,
 ): RowActionProps {
@@ -152,7 +154,8 @@ export function rowActionProps(
 
 /**
  * Views and an action: the views and the action beside them. Only an action: the action, full width. Neither: no
- * row. The action comes as the shell leaves it: one the page hid is not given.
+ * row. The action comes as the shell leaves it: one the page hid is not given. A place kept for an action is room
+ * beside the views only: without them it is nothing, and there is no row for it.
  */
 export function FixedRow({
   views,
@@ -165,11 +168,16 @@ export function FixedRow({
   action: FrameAction | null
   page?: PageActionState | null
 }) {
-  if (!views && !action) return null
+  const shown = action?.kind === 'reserved' && !views ? null : action
+  if (!views && !shown) return null
   return (
     <div data-slot="fixed-row" className={cn('pointer-events-auto mx-[12px] mb-[8px]', ROW_BOX)}>
       {views ? <ViewTabs views={views} label={viewsLabel ?? 'Vistas'} place="row" /> : null}
-      {action ? <RowAction {...rowActionProps(action, page, views !== null)} /> : null}
+      {shown?.kind === 'reserved' ? (
+        <ReservedAction />
+      ) : shown ? (
+        <RowAction {...rowActionProps(shown, page, views !== null)} />
+      ) : null}
     </div>
   )
 }

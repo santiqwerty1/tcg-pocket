@@ -776,10 +776,17 @@ describe('the frame', () => {
     const declaring = sources()
       .filter(([path, text]) => path !== 'app/pageAction.tsx' && /\busePageAction\s*\(/.test(text))
       .map(([path]) => path)
-    // The pages that tell the row something of its action: these, on purpose.
-    expect(declaring.sort()).toEqual(['pages/coleccion/CollectionPage.tsx', 'pages/mazos/DeckDetailPage.tsx'])
+    // The sources that tell the row something of its action: these, on purpose. «Sincronizar» is one hook, for the two
+    // views of Cartas.
+    expect(declaring.sort()).toEqual(['pages/coleccion/useCollectionSync.ts', 'pages/mazos/DeckDetailPage.tsx'])
+    const syncing = sources()
+      .filter(
+        ([path, text]) => path !== 'pages/coleccion/useCollectionSync.ts' && /\buseCollectionSync\s*\(/.test(text),
+      )
+      .map(([path]) => path)
+    expect(syncing.sort()).toEqual(['pages/coleccion/CollectionPage.tsx', 'pages/sobres/SobresPage.tsx'])
     const both = sources()
-      .filter(([, text]) => /\busePageAction\s*\(/.test(text) && /<StickyActions\b/.test(text))
+      .filter(([, text]) => /\b(?:usePageAction|useCollectionSync)\s*\(/.test(text) && /<StickyActions\b/.test(text))
       .map(([path]) => path)
     expect(both).toEqual([])
   })

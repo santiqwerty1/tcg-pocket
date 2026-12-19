@@ -2,7 +2,7 @@
  * T-020: the collection from the game through ptcgpocket.gg, and «Tracker al día». The link goes up once
  * (`PUT /api/collection/dotgg/link`) and never comes back: the status shows it masked.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { request } from './client'
 import { importAppliedSchema, importPreviewSchema } from './schemas'
@@ -25,11 +25,14 @@ export const dotggStatusSchema = z.object({
 })
 export type DotggStatus = z.infer<typeof dotggStatusSchema>
 
+/** The status of the link, as a query: the page reads it, and «Sincronizar» asks for it again when it could not. */
+export const dotggStatusQuery = queryOptions({
+  queryKey: dotggStatusKey,
+  queryFn: ({ signal }) => request('/api/collection/dotgg/status', { schema: dotggStatusSchema, signal }),
+})
+
 export function useDotggStatus() {
-  return useQuery({
-    queryKey: dotggStatusKey,
-    queryFn: ({ signal }) => request('/api/collection/dotgg/status', { schema: dotggStatusSchema, signal }),
-  })
+  return useQuery(dotggStatusQuery)
 }
 
 function useStatusMutation<T>(fn: (input: T) => Promise<DotggStatus>) {
@@ -55,15 +58,14 @@ export function useClearDotggLink() {
   return useStatusMutation(() => request('/api/collection/dotgg/link', { method: 'DELETE', schema: dotggStatusSchema }))
 }
 
-export function useDotggPreview() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => request('/api/collection/dotgg/preview', { method: 'POST', schema: importPreviewSchema }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: dotggStatusKey })
-      void client.invalidateQueries({ queryKey: ['collection', 'imports'] })
-    },
-  })
+/** Asks ptcgpocket.gg for a preview of the game's collection; however it ends, the status and the imports are read again. */
+export async function previewFromGame(client: QueryClient) {
+  try {
+    return await request('/api/collection/dotgg/preview', { method: 'POST', schema: importPreviewSchema })
+  } finally {
+    void client.invalidateQueries({ queryKey: dotggStatusKey })
+    void client.invalidateQueries({ queryKey: ['collection', 'imports'] })
+  }
 }
 
 export function useApplyDotgg() {

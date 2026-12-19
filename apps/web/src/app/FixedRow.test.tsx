@@ -32,7 +32,12 @@ const SYNC: RowActionSpec = {
 const UPDATE: RowActionSpec = { label: 'Actualizar el mazo', kind: 'button' }
 const SHEET: RowActionSpec = { label: 'Nueva prueba', icon: PlusIcon, kind: 'button', opens: 'dialog' }
 
-const at = (spec: RowActionSpec, params: Record<string, string> = {}): FrameAction => ({ spec, params })
+const at = (spec: RowActionSpec, params: Record<string, string> = {}): FrameAction => ({
+  kind: 'action',
+  pattern: '/de-prueba',
+  spec,
+  params,
+})
 
 function Where() {
   const location = useLocation()
@@ -272,6 +277,49 @@ describe('the fixed row', () => {
     expect(row()).toBeNull()
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('a place kept for an action is the «+»’s room beside the views, and nothing to see, hear, focus or tap', async () => {
+    const { container } = renderRow(
+      {
+        views: VIEWS,
+        viewsLabel: 'Vistas de Cartas',
+        action: { kind: 'reserved', pattern: '/sobres', keepsFor: 'Nueva prueba' },
+        // What a page declares never reaches it, even if the shell gave it.
+        page: { label: 'Algo', onSelect: () => {}, pending: true },
+      },
+      '/sobres',
+    )
+    const kept = row()?.querySelector('[data-slot="row-action-reserved"]')
+    if (!kept) throw new Error('no place kept in the row')
+    // The last thing in the row, as the action would be.
+    expect(row()?.lastElementChild).toBe(kept)
+    expect(kept.tagName).toBe('SPAN')
+    expect(kept).toHaveClass('h-[48px]', 'w-[48px]', 'flex-none', 'pointer-events-none')
+    expect(kept).toHaveAttribute('aria-hidden', 'true')
+    for (const attribute of ['tabindex', 'title', 'aria-label', 'role', 'style']) {
+      expect(kept, attribute).not.toHaveAttribute(attribute)
+    }
+    // Nothing in it, nothing painted, and nothing of the action around it.
+    expect(kept.childNodes).toHaveLength(0)
+    expect(kept.className).not.toMatch(/\bbg-|\bborder|\bshadow|\boutline|\bring/)
+    expect(row()?.querySelector('[data-slot="row-action"]')).toBeNull()
+    expect(within(row() as HTMLElement).queryByRole('status')).toBeNull()
+    expect(screen.queryByText('Algo')).toBeNull()
+    expect(screen.queryByText('Nueva prueba')).toBeNull()
+    expect(container.querySelector('[aria-busy]')).toBeNull()
+    // Tab goes from the chosen view out of the row: the place is not a stop.
+    const user = userEvent.setup()
+    await user.tab()
+    expect(screen.getByRole('tab', { name: 'Sobres' })).toHaveFocus()
+    await user.tab()
+    expect(document.body).toHaveFocus()
+  })
+
+  it('a place kept for an action, without views, is no row at all', () => {
+    renderRow({ views: null, viewsLabel: null, action: { kind: 'reserved', pattern: '/x', keepsFor: 'Nueva prueba' } })
+    expect(row()).toBeNull()
+    expect(document.querySelector('[data-slot="row-action-reserved"]')).toBeNull()
   })
 })
 

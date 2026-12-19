@@ -4,8 +4,11 @@
  * page adds what depends on it: the handler of a button, a request on its way, an action that does not apply (an
  * archived deck), a label from its data. What the page declares wins over the route's.
  *
- * A declaration lives as long as the page that made it, and on its path: it is dropped when the page unmounts, and
- * never reaches the next screen.
+ * A declaration lives as long as the component that made it, and on its path: it is dropped when that component
+ * unmounts, and never reaches the next screen. Each component holds its own: when two declare on one screen, the most
+ * recent declaration made at that path is the one shown (a part that opens over the page, as a sheet would), and the
+ * other is back when it leaves. Components that mount together declare in React's order of effects: a child before
+ * its parent, siblings in their order.
  */
 import { createContext, type ReactNode, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
@@ -29,20 +32,44 @@ type Declare = (owner: string, declared: { path: string; state: PageActionState 
 
 const PageActionContext = createContext<Declare | null>(null)
 
+/** What one component declared, where, and when it began to: the most recent at a path is the one shown. */
+interface Held {
+  path: string
+  state: PageActionState
+  order: number
+}
+
 /**
- * The shell's side: holds what the page on screen declared and gives it back for the path at hand only, so a
- * declaration that has not been dropped yet is never applied to another screen.
+ * The shell's side: holds what each component on screen declared and gives back, for the path at hand only, the most
+ * recent declaration made there, so a declaration that has not been dropped yet is never applied to another screen.
  */
 export function usePageActionHost(pathname: string): { declared: PageActionState | null; declare: Declare } {
-  const [held, setHeld] = useState<{ owner: string; path: string; state: PageActionState } | null>(null)
+  const [held, setHeld] = useState<ReadonlyMap<string, Held>>(() => new Map())
+  const count = useRef(0)
   const declare = useCallback<Declare>((owner, declared) => {
+    count.current += 1
+    const stamp = count.current
     setHeld((current) => {
-      if (declared) return { owner, ...declared }
-      // Only its own: a page that leaves after the next one declared does not take that one away.
-      return current?.owner === owner ? null : current
+      const before = current.get(owner)
+      const next = new Map(current)
+      // Only its own: a component that leaves takes its declaration and no other.
+      if (!declared) {
+        if (!before) return current
+        next.delete(owner)
+        return next
+      }
+      // A component that tells more of the same declaration (it is pending now) keeps its place among the others;
+      // one that declares for the first time, or at another path, made the most recent declaration there.
+      const order = before !== undefined && before.path === declared.path ? before.order : stamp
+      next.set(owner, { ...declared, order })
+      return next
     })
   }, [])
-  return { declared: held && held.path === pathname ? held.state : null, declare }
+  let shown: Held | null = null
+  for (const entry of held.values()) {
+    if (entry.path === pathname && (shown === null || entry.order > shown.order)) shown = entry
+  }
+  return { declared: shown?.state ?? null, declare }
 }
 
 /** Where the pages of a shell declare their action. */

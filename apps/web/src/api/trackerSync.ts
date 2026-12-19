@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { request } from './client'
 import { importAppliedSchema, importPreviewSchema } from './schemas'
@@ -20,15 +20,14 @@ export function useTrackerStatus() {
     queryFn: ({ signal }) => request('/api/collection/tracker-sync/status', { schema: statusSchema, signal }),
   })
 }
-export function useTrackerPreview() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => request('/api/collection/tracker-sync/preview', { method: 'POST', schema: importPreviewSchema }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: trackerStatusKey })
-      void client.invalidateQueries({ queryKey: ['collection', 'imports'] })
-    },
-  })
+/** Asks the tracker for a preview of the collection; however it ends, its status and the imports are read again. */
+export async function previewFromTracker(client: QueryClient) {
+  try {
+    return await request('/api/collection/tracker-sync/preview', { method: 'POST', schema: importPreviewSchema })
+  } finally {
+    void client.invalidateQueries({ queryKey: trackerStatusKey })
+    void client.invalidateQueries({ queryKey: ['collection', 'imports'] })
+  }
 }
 export function useApplyTracker() {
   const client = useQueryClient()

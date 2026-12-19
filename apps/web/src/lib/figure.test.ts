@@ -19,6 +19,7 @@ import {
   SAMPLE_NOUN,
   SOURCE_LETTER,
   SOURCE_NAME,
+  SOURCE_WORDS,
 } from './figure'
 import { formatRate, formatSample, ORIENTATIVE_BELOW } from './matches'
 
@@ -357,7 +358,7 @@ describe('the names of the sources and of what a sample counts', () => {
     expect(new Set(Object.values(SOURCE_LETTER)).size).toBe(sources.length)
   })
 
-  it('a name says its source when it holds one of its words, without case or accents', () => {
+  it('a name says its source when it holds one of its words, whole, without case or accents', () => {
     // The API's labels of the comparison, and the names the screens of phases 2–4 will write.
     expect(nameSaysSource('Mis partidas', 'matches')).toBe(true)
     expect(nameSaysSource('Torneo', 'tournament')).toBe(true)
@@ -373,6 +374,37 @@ describe('the names of the sources and of what a sample counts', () => {
     expect(nameSaysSource('Torneo', 'simulation')).toBe(false)
     expect(nameSaysSource('Mis partidas', 'tournament')).toBe(false)
     expect(nameSaysSource('', 'matches')).toBe(false)
+  })
+
+  it('each source has exactly its words, and a word is whole: «bot» does not say Bots inside «botín»', () => {
+    // The words, written as they are compared: without accents and in lower case.
+    expect(SOURCE_WORDS).toEqual({
+      matches: ['partida', 'partidas'],
+      tournament: ['torneo', 'torneos'],
+      simulation: ['bot', 'bots', 'simulacion', 'simulaciones', 'simulada', 'simuladas'],
+    })
+    const says = (source: 'matches' | 'tournament' | 'simulation') =>
+      ['partida', 'partidas', 'torneo', 'torneos', 'bot', 'bots', 'simulación', 'simulaciones', 'simulada', 'simuladas']
+        .filter((word) => nameSaysSource(word, source))
+        .sort()
+    expect(says('matches')).toEqual(['partida', 'partidas'])
+    expect(says('tournament')).toEqual(['torneo', 'torneos'])
+    expect(says('simulation')).toEqual(['bot', 'bots', 'simulación', 'simulaciones', 'simulada', 'simuladas'].sort())
+    // Any case, any accent, any punctuation around them.
+    for (const name of ['BOTS', 'Simulaciones', 'SIMULACIÓN', '(bot)', 'g2·bots', 'Partidas simuladas', 'bot-g2']) {
+      expect(nameSaysSource(name, 'simulation'), name).toBe(true)
+    }
+    expect(nameSaysSource('«Partida» del día', 'matches')).toBe(true)
+    expect(nameSaysSource('Torneos: top 8', 'tournament')).toBe(true)
+    // Another word that holds one of them does not say it.
+    for (const name of ['botín', 'Botín', 'Torneos del botín', 'robot', 'botella', 'simulacro', 'simulador']) {
+      expect(nameSaysSource(name, 'simulation'), name).toBe(false)
+    }
+    expect(nameSaysSource('Partidario', 'matches')).toBe(false)
+    expect(nameSaysSource('Departida', 'matches')).toBe(false)
+    expect(nameSaysSource('Torneoaño', 'tournament')).toBe(false)
+    // «Torneos del botín» says Torneos, and only Torneos.
+    expect(nameSaysSource('Torneos del botín', 'tournament')).toBe(true)
   })
 
   it('«orientativo» says what it counted, for each kind of sample of the API', () => {
