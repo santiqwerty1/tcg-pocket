@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { vi } from 'vitest'
 import { CatalogSyncService } from '../src/catalog/catalog-sync.service.js'
 import { REPO_ROOT } from '../src/config/dotenv.js'
 import type { StarCouponView } from '../src/packs/pack-views.js'
@@ -38,6 +39,18 @@ describe('Cupón ★★ (e2e)', () => {
     const response = await get(`/api/packs/star-coupon${query}`)
     expect(response.status).toBe(200)
     return response.body as StarCouponView
+  }
+  /**
+   * A read with the clock before the anniversary coupon's deadline (15/12/2026), as on the day this was written: past
+   * it, the coupon is apart as expired (the test reads that with its own date).
+   */
+  const beforeTheDeadline = async <T>(read: () => Promise<T>): Promise<T> => {
+    vi.useFakeTimers({ now: new Date('2026-11-03T12:00:00Z'), toFake: ['Date'] })
+    try {
+      return await read()
+    } finally {
+      vi.useRealTimers()
+    }
   }
   /** packs_star_coupon's `coupons`, through the MCP endpoint. */
   const toolCoupons = async (): Promise<unknown> => {
@@ -179,7 +192,11 @@ describe('Cupón ★★ (e2e)', () => {
     const v2 = { ...fixture(), v: 2 }
     v2.stats.syncedAt = '2026-11-02T20:00:00.000Z'
     await save(v2)
-    expect((await coupon()).coupons).toMatchObject({ syncedAt: '2026-11-02T20:00:00.000Z', count: 1, expired: [] })
+    expect((await beforeTheDeadline(coupon)).coupons).toMatchObject({
+      syncedAt: '2026-11-02T20:00:00.000Z',
+      count: 1,
+      expired: [],
+    })
     // Follow-up of #173: the same read seen after the anniversary's deadline — the ticket is apart, as expired.
     const later = await test.app.get(PacksService).starCoupon({}, new Date('2026-12-16T00:00:00Z'))
     expect(later.coupons).toMatchObject({
@@ -188,7 +205,7 @@ describe('Cupón ★★ (e2e)', () => {
         { key: 'TICKET_2610000_EV_02', nameEs: 'Cupón del 2.º aniversario', until: '2026-12-15T07:00:00Z', count: 1 },
       ],
     })
-    expect(await toolCoupons()).toEqual({ status: 'known', gameReadAt: '2/11/2026, 17:00', count: 1 })
+    expect(await beforeTheDeadline(toolCoupons)).toEqual({ status: 'known', gameReadAt: '2/11/2026, 17:00', count: 1 })
     // Spent: version 2 with the ticket at 0 is 0, not unknown.
     const spent = { ...fixture(), v: 2 }
     spent.stats.syncedAt = '2026-11-02T21:00:00.000Z'
