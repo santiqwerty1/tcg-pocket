@@ -13,6 +13,7 @@ import { ErrorState, LoadingRows } from '@/components/ListState'
 import { Button } from '@/components/ui/button'
 import { limitedLabel } from '@/lib/packs'
 import { useDebouncedValue } from '@/lib/useDebounce'
+import { useCollectionSync } from '@/pages/coleccion/useCollectionSync'
 import { GoalsSection } from './GoalsSection'
 import { PackSettings } from './PackSettings'
 import { DeckCompletions, MissingCards, PackTable } from './Results'
@@ -46,6 +47,8 @@ function knobsFrom(settings: Record<string, unknown>): Knobs {
 }
 
 export function SobresPage() {
+  // «Sincronizar», the fixed row's action, as on Colección: the two views of Cartas keep their place between them.
+  useCollectionSync()
   const settings = useSettings()
   const setSetting = useSetSetting()
   const [knobs, setKnobs] = useState<Knobs | null>(null)

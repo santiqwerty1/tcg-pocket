@@ -103,6 +103,9 @@ describe('Sobres → Cupón ★★ (3/11/2026)', () => {
   let settings: Record<string, unknown>
 
   beforeEach(() => {
+    // The anniversary coupon runs until 15/12/2026: the tests read the page as on the day it was written, and the ones
+    // about after the deadline move the clock themselves.
+    vi.useFakeTimers({ now: new Date('2026-11-03T12:00:00Z'), toFake: ['Date'] })
     localStorage.clear()
     requests = []
     answer = view()
@@ -127,6 +130,7 @@ describe('Sobres → Cupón ★★ (3/11/2026)', () => {
     )
   })
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 

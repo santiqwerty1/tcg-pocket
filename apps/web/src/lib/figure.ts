@@ -43,6 +43,28 @@ export const SOURCE_NAME: Record<SourceKey, string> = {
   simulation: 'Bots',
 }
 
+/**
+ * The words that say a source in a name, whole and without case or accents: «Torneo» says Torneos, «Simulación» and
+ * «Laboratorio: bots g2» say Bots. A name that holds one already tells a screen reader whose number it is; «Vos contra
+ * él» does not, and neither does «botín», which holds «bot» but is another word.
+ */
+export const SOURCE_WORDS: Record<SourceKey, readonly string[]> = {
+  matches: ['partida', 'partidas'],
+  tournament: ['torneo', 'torneos'],
+  simulation: ['bot', 'bots', 'simulacion', 'simulaciones', 'simulada', 'simuladas'],
+}
+
+/** Whether a written name already says its source (then a seal beside it would say it twice). */
+export function nameSaysSource(name: string, source: SourceKey): boolean {
+  // Its words: what is between anything that is not a letter or a digit, without accents and in lower case.
+  const words = name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+  return SOURCE_WORDS[source].some((word) => words.includes(word))
+}
+
 /** What each kind of sample counts, as the legend and the marks say it: «menos de 30 listas». */
 export const SAMPLE_NOUN: Record<SampleKind, string> = {
   matches: 'partidas',

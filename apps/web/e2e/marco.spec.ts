@@ -15,7 +15,7 @@ const ROW = 60
 const SCREENS: [path: string, row: boolean][] = [
   ['/partidas', false],
   ['/mazos', true],
-  ['/mazos/1', false],
+  ['/mazos/1', true],
   ['/sobres', true],
   ['/coleccion', true],
   ['/torneos', true],
@@ -29,6 +29,7 @@ const SCREENS: [path: string, row: boolean][] = [
 const bar = (page: Page) => page.getByRole('navigation', { name: 'Secciones' })
 const tab = (page: Page, name: string) => bar(page).getByRole('link', { name, exact: true })
 const row = (page: Page) => page.locator('[data-slot="fixed-row"]')
+const action = (page: Page) => row(page).locator('[data-slot="row-action"]')
 // The one h1 of a screen, the header's: a page that wrote a second one would make this ambiguous, and fail.
 const title = (page: Page) => page.getByRole('heading', { level: 1 })
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY)
@@ -141,6 +142,119 @@ for (const width of [360, 375, 412, 1280]) {
   })
 }
 
+for (const width of [360, 375, 412, 1280]) {
+  test(`nothing of a page is under its row at ${width} px, where the row holds an action`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 })
+    for (const to of ['/mazos', '/mazos/1', '/simulacion', '/sobres', '/coleccion']) {
+      await open(page, to)
+      await expect(action(page), to).toBeVisible()
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              window.scrollTo(0, document.documentElement.scrollHeight)
+              const last = document.querySelector('main')?.lastElementChild?.getBoundingClientRect().bottom
+              const zone = document.querySelector('[data-slot="bottom-zone"]')?.getBoundingClientRect().top
+              const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
+              return last === undefined || zone === undefined || !atEnd ? Number.NaN : last - zone
+            }),
+          { message: `${to} at ${width} px: scrolled to the end, the page ends above the bottom zone` },
+        )
+        .toBeLessThanOrEqual(0.5)
+    }
+  })
+}
+
+/**
+ * The views of a tab, moving from one to the other with them, the way a thumb does. Each view gives the row's action
+ * the same room (an action, or a place kept for one), so a view never moves under the finger that is about to tap it.
+ */
+type Journey = [tab: string, start: string, views: string[]]
+const JOURNEYS: Journey[] = [
+  ['Cartas', '/sobres', ['Colección', 'Sobres', 'Colección']],
+  ['Pruebas', '/laboratorio', ['Simulación', 'Practicar', 'Simulación', 'Laboratorio', 'Practicar', 'Laboratorio']],
+]
+
+async function viewsKeepTheirPlace(page: Page, width: number, [, start, views]: Journey) {
+  await page.setViewportSize({ width, height: 780 })
+  const places = () =>
+    page.evaluate(async () => {
+      await document.fonts.ready
+      // Two frames: what the new screen changed in the row has been laid out by then.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return {
+        window: window.innerWidth,
+        views: [...document.querySelectorAll('[data-slot="fixed-row"] [role="tab"]')].map((view) => {
+          const rect = view.getBoundingClientRect()
+          // The bold copy that keeps each label's room is there, and is neither seen nor tall.
+          const copy = getComputedStyle(view, '::after')
+          return {
+            name: view.textContent?.trim() ?? '',
+            x: rect.x,
+            width: rect.width,
+            copy: { content: copy.content, visibility: copy.visibility, height: copy.height },
+          }
+        }),
+      }
+    })
+  await open(page, start)
+  const first = await places()
+  expect(first.window, `${start}: the window keeps its width`).toBe(width)
+  expect(first.views.length, `${start}: the views are in the row`).toBeGreaterThan(1)
+  let from = start
+  for (const view of views) {
+    const target = row(page).getByRole('tab', { name: view, exact: true })
+    await target.click()
+    await expect(target).toHaveAttribute('aria-selected', 'true')
+    await ready(page)
+    const seen = await places()
+    const where = `from ${from} to «${view}» at ${width} px`
+    expect(seen.window, `${where}: the window keeps its width`).toBe(width)
+    expect(
+      seen.views.map((tab) => tab.name),
+      where,
+    ).toEqual(first.views.map((tab) => tab.name))
+    for (const [at, tab] of seen.views.entries()) {
+      const before = first.views[at]
+      expect(Math.abs(tab.x - (before?.x ?? Number.NaN)), `${where}: «${tab.name}» moved sideways`).toBeLessThanOrEqual(
+        0.5,
+      )
+      expect(
+        Math.abs(tab.width - (before?.width ?? Number.NaN)),
+        `${where}: «${tab.name}» changed its width`,
+      ).toBeLessThanOrEqual(0.5)
+      expect(tab.copy, `${where}: «${tab.name}» keeps its bold room unseen`).toEqual({
+        content: `"${tab.name}" / ""`,
+        visibility: 'hidden',
+        height: '0px',
+      })
+    }
+    from = view
+  }
+}
+
+for (const width of [320, 360, 412]) {
+  for (const journey of JOURNEYS) {
+    test(`the views of ${journey[0]} keep their place, to half a pixel, while moving between them at ${width} px`, async ({
+      page,
+    }) => {
+      await viewsKeepTheirPlace(page, width, journey)
+    })
+  }
+}
+
+// With the browser's font at 24 px («muy grande») the row keeps its pixels, and so do the views. Only where every page
+// of the tab fits the window with that font: the pages of Pruebas, and Colección at 320 px, are wider than the window
+// with it, and a wider page moves the whole row (left for the phases that draw those pages again).
+for (const width of [360, 412]) {
+  test(`with a 24 px default font the views of Cartas keep their place too at ${width} px`, async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 24, fixed: 24 } })
+    await viewsKeepTheirPlace(page, width, JOURNEYS[0] as Journey)
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('24px')
+  })
+}
+
 test.describe('on a 360 px phone', () => {
   test.use({ viewport: { width: 360, height: 780 } })
 
@@ -224,6 +338,20 @@ test.describe('on a 360 px phone', () => {
     expect(await bottom(row(page))).toBeLessThanOrEqual((await top('tab-bar')) + 0.5)
     await open(page, '/mazos')
     await page.getByRole('link', { name: 'Nuevo mazo' }).click({ trial: true })
+    // The actions of phase 1, each from the top of its screen. A trial: «Sincronizar» would ask for the preview.
+    for (const [to, name] of [
+      ['/mazos/1', 'Registrar partida con este mazo'],
+      ['/simulacion', 'Nueva simulación'],
+      ['/sobres', 'Sincronizar la colección con el tracker'],
+      ['/coleccion', 'Sincronizar la colección con el tracker'],
+    ] as const) {
+      await open(page, to)
+      await page.evaluate(() => window.scrollTo(0, 0))
+      const target = action(page)
+      await expect(target, to).toHaveAccessibleName(name)
+      expect(await reach(target), `${name} from the top of ${to}`).toMatchObject({ onTop: true, overTheBar: true })
+      await target.click({ trial: true })
+    }
     // And every tab, with the row above them.
     for (const name of ['Hoy', 'Mazos', 'Cartas', 'Meta', 'Pruebas']) await tab(page, name).click({ trial: true })
     await bar(page).getByRole('button', { name: 'Buscar' }).click({ trial: true })
@@ -365,6 +493,18 @@ test.describe('on a 360 px phone', () => {
     await expect(sheet).toBeHidden()
     await expect(row(page)).toBeVisible()
 
+    // The deck's own sheet: its row now holds «Registrar partida».
+    await open(page, '/mazos/1')
+    await expect(action(page)).toBeVisible()
+    await page.getByRole('button', { name: 'Más acciones' }).click()
+    await page.getByRole('menuitem', { name: 'Exportar…' }).click()
+    const exporting = page.getByRole('dialog', { name: /^Exportar/ })
+    await expect(exporting).toBeVisible()
+    await expect(row(page)).toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(exporting).toBeHidden()
+    await expect(action(page)).toBeVisible()
+
     await open(page, '/sobres')
     await expect(row(page)).toBeVisible()
     const magnifier = bar(page).getByRole('button', { name: 'Buscar' })
@@ -402,9 +542,15 @@ test.describe('on a 360 px phone', () => {
     const screens: [string, number][] = [
       ['/partidas', 7],
       ['/mazos', 8],
-      ['/mazos/1', 10],
-      ['/sobres', 9],
+      // The pager and «Volver» in the header, and the row's «Registrar partida».
+      ['/mazos/1', 11],
+      // Two views and «Sincronizar», as on Colección.
+      ['/sobres', 10],
+      // Two views and «Sincronizar».
+      ['/coleccion', 10],
       ['/laboratorio', 10],
+      // Three views and the «+».
+      ['/simulacion', 11],
       ['/partidas/historial', 8],
       ['/mas', 7],
     ]
@@ -422,6 +568,274 @@ test.describe('on a 360 px phone', () => {
     const top = await small()
     expect(top.small).toEqual([])
     expect(top.count).toBe(10)
+    // And the «+», alone in the row with its text, under the views of the header.
+    await open(page, '/simulacion')
+    await expect(page.locator('header').getByRole('tablist', { name: 'Vistas de Pruebas' })).toBeVisible()
+    const alone = await small()
+    expect(alone.small).toEqual([])
+    expect(alone.count).toBe(11)
+  })
+
+  test('the action of the row: the «+» 48 × 48 beside three views, «Sincronizar» with its text beside two', async ({
+    page,
+  }) => {
+    const parts = () =>
+      page.evaluate(() => {
+        const box = (element: Element | null) => {
+          const rect = element?.getBoundingClientRect()
+          return rect
+            ? {
+                left: Math.round(rect.left * 10) / 10,
+                right: Math.round(rect.right * 10) / 10,
+                width: Math.round(rect.width * 10) / 10,
+                height: Math.round(rect.height * 10) / 10,
+              }
+            : null
+        }
+        const fixed = document.querySelector('[data-slot="fixed-row"]')
+        const act = fixed?.querySelector<HTMLElement>('[data-slot="row-action"]') ?? null
+        return {
+          row: box(fixed),
+          action: box(act),
+          icon: box(act?.querySelector('svg') ?? null),
+          text: act?.innerText.trim() ?? null,
+          // A text that does not fit would be wider than its box, or break onto a second line inside it.
+          spills: act ? act.scrollWidth - act.clientWidth : null,
+          lines: (() => {
+            const written = [...(act?.childNodes ?? [])].find((node) => node.nodeType === Node.TEXT_NODE)
+            if (!written) return 0
+            const range = document.createRange()
+            range.selectNodeContents(written)
+            return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size
+          })(),
+          views: [...(fixed?.querySelectorAll('[role="tab"]') ?? [])].map((view) => box(view)),
+        }
+      })
+
+    // Simulación: the first «+» of the app, its icon alone, at the right of the three views.
+    await open(page, '/simulacion')
+    const plus = await parts()
+    const fixed = plus.row
+    if (!fixed || !plus.action) throw new Error('no row or no action on /simulacion')
+    expect(fixed.width).toBeCloseTo(336, 0)
+    expect(plus.action).toMatchObject({ width: 48, height: 48 })
+    expect(plus.icon).toMatchObject({ width: 24, height: 24 })
+    expect(plus.text).toBe('')
+    expect(plus.lines).toBe(0)
+    // The edge of the row and its 5 px inside.
+    expect(plus.action.right).toBeCloseTo(fixed.right - 6, 0)
+    expect(plus.views).toHaveLength(3)
+    for (const view of plus.views) {
+      expect(view?.height).toBe(48)
+      expect(view?.width ?? 0).toBeGreaterThanOrEqual(60)
+      expect(view?.right ?? 0).toBeLessThanOrEqual(plus.action.left)
+    }
+    await expect(action(page)).toHaveAttribute('aria-label', 'Nueva simulación')
+    await expect(action(page)).toHaveAttribute('title', 'Nueva simulación')
+    await expect(action(page)).toHaveAttribute('href', '/simulacion/nueva')
+
+    // Colección: «Sincronizar» keeps its icon and its text, whole, and the two views share what is left.
+    await open(page, '/coleccion')
+    const sync = await parts()
+    if (!sync.row || !sync.action) throw new Error('no row or no action on /coleccion')
+    expect(sync.text).toBe('Sincronizar')
+    expect(sync.lines).toBe(1)
+    expect(sync.spills).toBeLessThanOrEqual(0)
+    expect(sync.action.height).toBe(48)
+    expect(sync.action.width).toBeGreaterThan(120)
+    expect(sync.action.width).toBeLessThan(170)
+    expect(sync.icon).toMatchObject({ width: 20, height: 20 })
+    expect(sync.action.right).toBeCloseTo(sync.row.right - 6, 0)
+    expect(sync.views).toHaveLength(2)
+    for (const view of sync.views) {
+      expect(view?.height).toBe(48)
+      expect(view?.width ?? 0).toBeGreaterThanOrEqual(60)
+      expect(view?.right ?? 0).toBeLessThanOrEqual(sync.action.left)
+    }
+    await expect(action(page)).toHaveAccessibleName('Sincronizar la colección con el tracker')
+    expect(await action(page).evaluate((element) => element.tagName)).toBe('BUTTON')
+
+    // A deck: «Registrar partida», alone in the row with its text, as wide as the row lets it.
+    await open(page, '/mazos/1')
+    const deck = await parts()
+    if (!deck.row || !deck.action) throw new Error('no row or no action on /mazos/1')
+    expect(deck.text).toBe('Registrar partida')
+    expect(deck.lines).toBe(1)
+    expect(deck.action).toMatchObject({ height: 48 })
+    expect(deck.action.width).toBeCloseTo(deck.row.width - 12, 0)
+    expect(deck.views).toEqual([])
+    await expect(action(page)).toHaveAccessibleName('Registrar partida con este mazo')
+    await expect(action(page)).toHaveAttribute('href', '/partidas?mazo=1')
+
+    // With the views «arriba», the «+» is alone in the row too, with its text.
+    await page.evaluate(() => localStorage.setItem('tcg.look', JSON.stringify({ views: 'top' })))
+    await open(page, '/simulacion')
+    const top = await parts()
+    expect(top.text).toBe('Nueva simulación')
+    expect(top.lines).toBe(1)
+    expect(top.views).toEqual([])
+    expect(top.action?.width ?? 0).toBeCloseTo((top.row?.width ?? 0) - 12, 0)
+    await expect(action(page)).not.toHaveAttribute('title')
+  })
+
+  test('on Laboratorio and Practicar the place of «Nueva prueba» is kept: the «+»’s room, and nothing in it', async ({
+    page,
+  }) => {
+    const place = () =>
+      page.evaluate(() => {
+        const fixed = document.querySelector('[data-slot="fixed-row"]')
+        const kept = fixed?.querySelector<HTMLElement>('[data-slot="row-action-reserved"]') ?? null
+        const plus = fixed?.querySelector<HTMLElement>('[data-slot="row-action"]') ?? null
+        const right = kept ?? plus
+        if (!fixed || !right) return null
+        const rect = right.getBoundingClientRect()
+        const style = getComputedStyle(right)
+        const round = (value: number) => Math.round(value * 10) / 10
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        return {
+          kept: kept !== null,
+          box: { left: round(rect.left), top: round(rect.top), width: round(rect.width), height: round(rect.height) },
+          views: [...fixed.querySelectorAll('[role="tab"]')].map((view) => {
+            const box = view.getBoundingClientRect()
+            return [round(box.left), round(box.width)]
+          }),
+          // Nothing to see: no fill, no edge, no shadow, no text.
+          painted:
+            style.backgroundColor !== 'rgba(0, 0, 0, 0)' ||
+            Number.parseFloat(style.borderTopWidth) > 0 ||
+            style.boxShadow !== 'none' ||
+            right.textContent !== '' ||
+            right.children.length > 0,
+          // Nothing to touch: a tap there lands on the row, not on it.
+          hit: hit === right || right.contains(hit),
+          hidden: right.getAttribute('aria-hidden'),
+          focusable: right.tabIndex >= 0,
+        }
+      })
+    await open(page, '/simulacion')
+    const plus = await place()
+    if (!plus) throw new Error('no «+» on /simulacion')
+    expect(plus).toMatchObject({ kept: false, hit: true })
+    for (const to of ['/laboratorio', '/jugar']) {
+      await open(page, to)
+      const seen = await place()
+      expect(seen, to).toEqual({
+        kept: true,
+        box: plus.box,
+        views: plus.views,
+        painted: false,
+        hit: false,
+        hidden: 'true',
+        focusable: false,
+      })
+      // Not a stop of Tab: from the chosen view the focus goes on to the tab bar.
+      await row(page).getByRole('tab', { selected: true }).focus()
+      await page.keyboard.press('Tab')
+      expect(
+        await page.evaluate(() => document.activeElement?.closest('[data-slot="tab-bar"]') !== null),
+        `${to}: after the views, the tab bar`,
+      ).toBe(true)
+      // And a screen reader meets the three views and no action.
+      await expect(row(page).getByRole('tab')).toHaveCount(3)
+      await expect(row(page).getByRole('button')).toHaveCount(0)
+      await expect(row(page).getByRole('link')).toHaveCount(0)
+    }
+  })
+
+  test('where the system forces its colours the action keeps an edge of its own, and the «+» its 48 × 48', async ({
+    page,
+  }) => {
+    // The system drops the fill, the only edge the action has: it draws one, which the system paints.
+    await page.emulateMedia({ forcedColors: 'active' })
+    const edge = () =>
+      page.evaluate(() => {
+        const act = document.querySelector('[data-slot="fixed-row"] [data-slot="row-action"]')
+        if (!act) return null
+        const style = getComputedStyle(act)
+        const rect = act.getBoundingClientRect()
+        return {
+          forced: matchMedia('(forced-colors: active)').matches,
+          width: Number.parseFloat(style.borderTopWidth),
+          style: style.borderTopStyle,
+          // Painted in another colour than the row it sits on.
+          seen:
+            style.borderTopColor !==
+            getComputedStyle(act.closest('[data-slot="fixed-row"]') as Element).backgroundColor,
+          box: { width: Math.round(rect.width * 10) / 10, height: Math.round(rect.height * 10) / 10 },
+        }
+      })
+    for (const to of ['/simulacion', '/sobres', '/coleccion', '/mazos/1', '/mazos']) {
+      await open(page, to)
+      const seen = await edge()
+      expect(seen, to).toMatchObject({ forced: true, style: 'solid', seen: true })
+      expect(seen?.width ?? 0, to).toBeGreaterThanOrEqual(1)
+      expect(seen?.box.height, to).toBe(48)
+      if (to === '/simulacion') expect(seen?.box, to).toEqual({ width: 48, height: 48 })
+    }
+  })
+
+  test('with a larger default font the row keeps its pixels: the «+» 48 × 48, the views 48 tall, all inside', async ({
+    page,
+  }) => {
+    // A browser's «muy grande» (24 px) grows what is in rem; the row, its views and its action are in pixels.
+    const inside = () =>
+      page.evaluate(() => {
+        const fixed = document.querySelector('[data-slot="fixed-row"]')
+        const act = fixed?.querySelector('[data-slot="row-action"]')
+        if (!fixed || !act) return null
+        const edges = fixed.getBoundingClientRect()
+        const round = (value: number) => Math.round(value * 10) / 10
+        const parts = [act, ...fixed.querySelectorAll('[role="tab"]')].map((part) => {
+          const rect = part.getBoundingClientRect()
+          return {
+            left: round(rect.left),
+            width: round(rect.width),
+            height: round(rect.height),
+            // Inside the row's 5 px of padding and its 1 px edge.
+            inside:
+              rect.left >= edges.left + 5.5 &&
+              rect.right <= edges.right - 5.5 &&
+              rect.top >= edges.top + 5.5 &&
+              rect.bottom <= edges.bottom - 5.5,
+          }
+        })
+        return {
+          root: getComputedStyle(document.documentElement).fontSize,
+          row: { left: round(edges.left), width: round(edges.width), height: round(edges.height) },
+          action: parts[0],
+          views: parts.slice(1),
+          lines: (() => {
+            const written = [...act.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)
+            if (!written) return 0
+            const range = document.createRange()
+            range.selectNodeContents(written)
+            return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size
+          })(),
+        }
+      })
+    // Colección fits the window with either font: there the row has to be drawn exactly as with the default one.
+    await open(page, '/coleccion')
+    const usual = await inside()
+    expect(usual?.root).toBe('16px')
+
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 24, fixed: 24 } })
+    for (const [to, count] of [
+      ['/coleccion', 2],
+      ['/simulacion', 3],
+    ] as const) {
+      await open(page, to)
+      const seen = await inside()
+      if (!seen) throw new Error(`no row or no action on ${to}`)
+      expect(seen.root, 'the larger default font is on').toBe('24px')
+      expect(seen.row.height, to).toBe(ROW)
+      expect(seen.views, to).toHaveLength(count)
+      for (const part of [seen.action, ...seen.views]) {
+        expect(part, `${to}: ${JSON.stringify(part)}`).toMatchObject({ height: 48, inside: true })
+      }
+      if (to === '/coleccion') expect({ ...seen, root: '16px' }).toEqual(usual)
+      if (to === '/simulacion') expect(seen.action).toMatchObject({ width: 48, height: 48 })
+    }
   })
 
   test('the skip link is the first stop: it moves the focus to the page and leaves the address alone', async ({
@@ -618,7 +1032,7 @@ test.describe('on a 360 px phone', () => {
     })
     await expect(choice('Tema', 'Oscuro')).toBeChecked()
     await expect(choice('Movimiento', 'Expresivo')).toBeChecked()
-    await expect(choice('Dónde van las vistas', 'Abajo, en la fila fija')).toBeChecked()
+    await expect(choice('Dónde van las vistas', 'Abajo, con la acción')).toBeChecked()
 
     await choice('Tema', 'Claro').click()
     await choice('Movimiento', 'Sutil').click()
@@ -640,13 +1054,15 @@ test.describe('on a 360 px phone', () => {
     await expect(choice('Movimiento', 'Sutil')).toBeChecked()
     await expect(choice('Dónde van las vistas', 'Arriba, en pestañas')).toBeChecked()
 
-    // «Arriba»: the views are tabs under the title, inside the header, and the row is gone.
+    // «Arriba»: the views are tabs under the title, inside the header, and the row keeps only the action.
     await tab(page, 'Cartas').click()
     await expect(page).toHaveURL(/\/sobres$/)
     await ready(page)
     const views = page.locator('header').getByRole('tablist', { name: 'Vistas de Cartas' })
     await expect(views).toBeVisible()
-    await expect(row(page)).toHaveCount(0)
+    await expect(row(page).getByRole('tablist')).toHaveCount(0)
+    await expect(action(page)).toHaveText('Sincronizar')
+    await expect(action(page)).toHaveAttribute('data-layout', 'full')
     await expect(page.getByRole('tablist', { name: 'Vistas de Cartas' })).toHaveCount(1)
     const seen = await measure(page)
     const header = present(seen.header, 'header')
@@ -700,7 +1116,7 @@ test.describe('on a 360 px phone', () => {
     await expect(search).toHaveCount(0)
 
     // Back to the row.
-    await choice('Dónde van las vistas', 'Abajo, en la fila fija').click()
+    await choice('Dónde van las vistas', 'Abajo, con la acción').click()
     await choice('Tema', 'Oscuro').click()
     expect((await look()).stored).toEqual({ theme: 'dark', motion: 'none', views: 'bottom' })
     await tab(page, 'Cartas').click()
